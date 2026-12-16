@@ -17,7 +17,7 @@ jobs:
         with:
           name: Dustline-x64
           path: out
-          retention-days: 7
+          retention-days: 30
       - name: Present 180 Win2D frames
         shell: pwsh
         run: |
@@ -26,5 +26,21 @@ jobs:
             Stop-Process -Id $process.Id
             throw 'Window timed out'
           }
+          Get-ChildItem smoke-*.txt | Get-Content
           if ($process.ExitCode -ne 0) { throw "Game exited with $($process.ExitCode)" }
           Get-Content dustline-smoke.txt -ErrorAction Stop
+          Add-Type -AssemblyName System.Drawing
+          foreach ($file in Get-ChildItem frame-*.bgra) {
+            $pixels = [IO.File]::ReadAllBytes($file.FullName)
+            $bitmap = [Drawing.Bitmap]::new(640,360,[Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $region = [Drawing.Rectangle]::new(0,0,640,360)
+            $bits = $bitmap.LockBits($region,[Drawing.Imaging.ImageLockMode]::WriteOnly,$bitmap.PixelFormat)
+            [Runtime.InteropServices.Marshal]::Copy($pixels,0,$bits.Scan0,$pixels.Length)
+            $bitmap.UnlockBits($bits)
+            $bitmap.Save("$($file.FullName).jpg",[Drawing.Imaging.ImageFormat]::Jpeg)
+            $bitmap.Dispose()
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Win2D-frames
+          path: '*.bgra.jpg'
