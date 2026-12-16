@@ -1,0 +1,7 @@
+<Solution>
+  <Folder Name="/Desktop/">
+    <Project Path="Desktop/Dustline.csproj" />
+  </Folder>
+  <Project Path="Core/Core.csproj" />
+  <Project Path="Tests/Tests.csproj" />
+</Solution>

@@ -1,0 +1,221 @@
+using Microsoft.Graphics.Canvas;
+using Microsoft.Graphics.Canvas.UI.Xaml;
+using Microsoft.UI.Dispatching;
+using Microsoft.UI.Xaml;
+using Microsoft.UI.Xaml.Input;
+using Microsoft.UI.Xaml.Media;
+using System.Diagnostics;
+using System.Numerics;
+using Windows.Gaming.Input;
+using Windows.System;
+using Windows.UI.Core;
+using static Dustline.ActionId;
+
+namespace Dustline;
+
+static class Program
+{
+    [STAThread]
+    static void Main()
+    {
+        WinRT.ComWrappersSupport.InitializeComWrappers();
+        Application.Start(initialization=>{
+            SynchronizationContext.SetSynchronizationContext(
+                new DispatcherQueueSynchronizationContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
+            _ = new RallyApp();
+        });
+    }
+}
+
+sealed partial class RallyApp : Application
+{
+    RallyWindow? window;
+    protected override void OnLaunched(LaunchActivatedEventArgs args)
+    {
+        window=new RallyWindow();
+        window.Activate();
+    }
+}
+
+sealed partial class RallyWindow : Window
+{
+    readonly CanvasSwapChainPanel surface=new();
+    readonly Game game;
+    readonly AudioMixer audio=new();
+    readonly Stopwatch timer=Stopwatch.StartNew();
+    readonly string path=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),"Dustline","driver.json");
+    readonly Dictionary<uint,ActionId> fingers=[];
+    readonly HashSet<VirtualKey> previous=[];
+    GamepadButtons lastPad;
+    CanvasSwapChain? chain;
+    CanvasDevice? device;
+    WinInk? ink;
+    Scene? scene;
+    bool active=true;
+    float scale=1,left,top;
+    double last;
+    int focus=-1;
+
+    public RallyWindow()
+    {
+        Title="Dustline   /   Overland Rally";
+        Content=surface;
+        game=new(Profile.Load(path));
+        game.Save+=SaveProgress;
+        game.Sound+=cue=>{ if (!game.Data.Muted) audio.Play(cue); };
+        surface.PointerPressed+=Pressed;
+        surface.PointerMoved+=(_,e)=>{
+            if(scene==null) return;
+            focus=-1;
+            scene.Hover=Hit(e);
+        };
+        surface.PointerReleased+=Release;
+        surface.PointerCanceled+=Release;
+        surface.PointerCaptureLost+=Release;
+        Activated+=(_,e)=>{
+            active=e.WindowActivationState!=WindowActivationState.Deactivated;
+            if(!active)
+            {
+                fingers.Clear();
+                audio.Engine=0;
+                if(game.Mode==Screen.Drive) Select(Pause);
+            }
+            last=timer.Elapsed.TotalSeconds;
+        };
+        Closed+=(_,_)=>{
+            CompositionTarget.Rendering-=Render;
+            SaveProgress();
+            ResetGraphics();
+            audio.Dispose();
+        };
+        CompositionTarget.Rendering+=Render;
+    }
+    void SaveProgress()
+    {
+        if(!game.Data.Save(path)) game.Message("Save unavailable");
+    }
+    void ResetGraphics()
+    {
+        surface.SwapChain=null;
+        chain?.Dispose();
+        chain=null;
+        ink?.Dispose();
+        ink=null;
+        device=null;
+    }
+    ActionId? Hit(PointerRoutedEventArgs e)
+    {
+        var pt=e.GetCurrentPoint(surface).Position;
+        if(scene!=null)
+            foreach(var button in scene.Buttons)
+                if(button.Contains((pt.X-left)/scale,(pt.Y-top)/scale)) return button.Id;
+        return null;
+    }
+    void Release(object sender,PointerRoutedEventArgs e)=>fingers.Remove(e.Pointer.PointerId);
+    void Pressed(object sender,PointerRoutedEventArgs e)
+    {
+        if(Hit(e) is not ActionId id) return;
+        if(id is Gas or Brake)
+        {
+            surface.CapturePointer(e.Pointer);
+            fingers[e.Pointer.PointerId]=id;
+        }
+        else Select(id);
+    }
+    void Select(ActionId id,int direction=1)
+    {
+        game.Choose(id,direction);
+        focus=-1;
+        if(scene!=null) scene.Hover=null;
+        fingers.Clear();
+    }
+    static bool Down(VirtualKey key)=>
+        (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key)&CoreVirtualKeyStates.Down)!=0;
+
+    bool Edge(VirtualKey key)
+    {
+        if(Down(key)) return previous.Add(key);
+        previous.Remove(key);
+        return false;
+    }
+
+    double Controls()
+    {
+        var pads=Gamepad.Gamepads;
+        var pad=pads.Count==0?default:pads[0].GetCurrentReading();
+        var pressed=pad.Buttons & ~lastPad;
+        lastPad=pad.Buttons;
+        bool Has(GamepadButtons key)=>(pressed&key)!=0;
+        bool back=Edge(VirtualKey.Escape)|Has(GamepadButtons.B)|Has(GamepadButtons.Menu);
+        bool enter=Edge(VirtualKey.Enter)|Edge(VirtualKey.Space)|Has(GamepadButtons.A);
+        bool prev=Edge(VirtualKey.Up)|Has(GamepadButtons.DPadUp);
+        bool next=Edge(VirtualKey.Down)|Has(GamepadButtons.DPadDown);
+        bool less=Edge(VirtualKey.Left)|Has(GamepadButtons.DPadLeft);
+        bool more=Edge(VirtualKey.Right)|Has(GamepadButtons.DPadRight);
+        if(Edge(VirtualKey.M)) Select(Mute);
+        if(back && game.Mode!=Screen.Garage)
+            Select(game.Mode==Screen.Results?Garage:Pause);
+        else if(game.Mode!=Screen.Drive && scene is not null && scene.Buttons.Count>0)
+        {
+            var list=scene.Buttons;
+            int count=list.Count;
+            if(focus>=count) focus=-1;
+            if(prev||next)
+            {
+                focus=focus<0?(prev?count-1:0):(focus+count+(prev?-1:1))%count;
+                scene.Hover=list[focus].Id;
+            }
+            if((less||more) && game.Mode==Screen.Garage)
+                Select(focus>=0 && list[focus].Id==Route?Route:Car,less?-1:1);
+            else if(enter)
+                Select(focus>=0?list[focus].Id:game.Mode==Screen.Garage?Start:game.Mode==Screen.Pause?Pause:Retry);
+        }
+        double gas=Down(VirtualKey.Right)||Down(VirtualKey.D)||fingers.ContainsValue(Gas)?1:pad.RightTrigger;
+        double brake=Down(VirtualKey.Left)||Down(VirtualKey.A)||fingers.ContainsValue(Brake)?1:pad.LeftTrigger;
+        return gas-brake;
+    }
+
+    void Render(object? sender,object args)
+    {
+        float w=(float)surface.ActualWidth,h=(float)surface.ActualHeight;
+        if(!active||w<2||h<2||surface.XamlRoot==null) return;
+        double now=timer.Elapsed.TotalSeconds;
+        double dt=now-last;
+        last=now;
+        try
+        {
+            float dpi=(float)(96*surface.XamlRoot.RasterizationScale);
+            if(chain==null)
+            {
+                device=CanvasDevice.GetSharedDevice();
+                ink=new WinInk(device);
+                scene=new(game,ink);
+                chain=new CanvasSwapChain(device,w,h,dpi);
+                surface.SwapChain=chain;
+            }
+            else if(Math.Abs(chain.Size.Width-w)>1||Math.Abs(chain.Size.Height-h)>1||chain.Dpi!=dpi)
+                chain.ResizeBuffers(w,h,dpi);
+            scale=Math.Min(w/1280,h/720);
+            left=(w-scale*1280)/2;
+            top=(h-scale*720)/2;
+            Screen before=game.Mode;
+            game.Advance(dt,Controls());
+            if(game.Mode!=before) { focus=-1; scene!.Hover=null; fingers.Clear(); }
+            audio.Engine=game.Mode!=Screen.Drive||game.Data.Muted?0:
+                (float)(36+Math.Abs(game.Truck.Rear.Speed)*1.7+Math.Abs(game.Pedal)*15);
+            using(var frame=chain.CreateDrawingSession(Microsoft.UI.Colors.Black))
+            {
+                frame.Transform=Matrix3x2.CreateScale(scale)*Matrix3x2.CreateTranslation(left,top);
+                using var clip=frame.CreateLayer(1,new Windows.Foundation.Rect(0,0,1280,720));
+                ink!.Frame=frame;
+                scene!.Draw();
+            }
+            chain.Present(0);
+        }
+        catch(Exception e) when(device?.IsDeviceLost(e.HResult)==true)
+        {
+            device.RaiseDeviceLost();
+            ResetGraphics();
+        }
+    }
+}
