@@ -2,6 +2,7 @@ using Microsoft.Graphics.Canvas;
 using Microsoft.Graphics.Canvas.UI.Xaml;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Xaml;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using System.Diagnostics;
@@ -38,6 +39,7 @@ sealed partial class RallyApp : Application
         if (Environment.GetCommandLineArgs().Contains("--smoke"))
             UnhandledException += (_, e) => File.WriteAllText("smoke-xaml.txt", e.Exception.ToString());
         window = new RallyWindow();
+        window.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         window.Activate();
     }
 }
@@ -134,6 +136,11 @@ sealed partial class RallyWindow : Window
     }
     void Select(ActionId id, int direction = 1)
     {
+        if (id == Quit)
+        {
+            DispatcherQueue.TryEnqueue(() => Close());
+            return;
+        }
         game.Choose(id, direction);
         focus = -1;
         if (scene != null) scene.Hover = null;
@@ -241,8 +248,9 @@ sealed partial class RallyWindow : Window
             }
             if (smoke && ++presented == 180)
             {
-                Console.WriteLine($"Presented {presented} frames");
-                File.WriteAllText("dustline-smoke.txt", $"Presented {presented} frames, aurora={ink.HazeAvailable}");
+                if (AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
+                    throw new InvalidOperationException("Expected fullscreen presenter");
+                File.WriteAllText("dustline-smoke.txt", $"Presented {presented} frames, fullscreen={AppWindow.Presenter.Kind}, aurora={ink.HazeAvailable}");
                 DispatcherQueue.TryEnqueue(() => Close());
             }
         }

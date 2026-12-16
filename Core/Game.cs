@@ -3,7 +3,7 @@ namespace Dustline;
 
 public enum Screen { Garage, Drive, Pause, Results }
 public enum Cue { Click, Coin, Fuel, Crash, Thud, Buy, Empty }
-public enum ActionId { Start, Car, Route, Motor, Tires, Dampers, Tank, Pause, Garage, Retry, Mute, Gas, Brake }
+public enum ActionId { Start, Car, Route, Motor, Tires, Dampers, Tank, Pause, Garage, Retry, Mute, Gas, Brake, Quit }
 public struct Particle
 {
     public double X, Y, U, V, Life;

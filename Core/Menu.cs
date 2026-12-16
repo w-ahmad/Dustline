@@ -35,7 +35,9 @@ public sealed partial class Scene
         p.Box(664, 44, 554, 642, 31, InkBlue, .28);
         p.Box(664, 35, 554, 642, 31, InkBlue, .98);
         p.Label("GARAGE", 700, 87, 26, White);
-        Balance(996, 87, data.Coins);
+        Tile(ActionId.Quit, 856, 63, 80, 48);
+        p.Label("QUIT", 896, 87, 15, White, true);
+        Balance(965, 87, data.Coins);
         Tile(ActionId.Mute, 1102, 63, 84, 48);
         p.Label(data.Muted ? "MUTED" : "SOUND", 1144, 87, 15, data.Muted ? Grey : Mint, true);
         Tile(ActionId.Car, 696, 137, 490, 91);
