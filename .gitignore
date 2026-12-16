@@ -425,3 +425,10 @@ FodyWeavers.xsd
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
 .mono/
+
+/out/
+/native/
+/snapshots/
+/frame-*.bgra
+/dustline-smoke.txt
+/smoke-*.txt
