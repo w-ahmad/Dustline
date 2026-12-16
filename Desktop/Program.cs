@@ -39,7 +39,6 @@ sealed partial class RallyApp : Application
         if (Environment.GetCommandLineArgs().Contains("--smoke"))
             UnhandledException += (_, e) => File.WriteAllText("smoke-xaml.txt", e.Exception.ToString());
         window = new RallyWindow();
-        window.AppWindow.SetPresenter(AppWindowPresenterKind.FullScreen);
         window.Activate();
     }
 }
@@ -149,9 +148,11 @@ sealed partial class RallyWindow : Window
     static bool Down(VirtualKey key) =>
         (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(key) & CoreVirtualKeyStates.Down) != 0;
 
-    bool Edge(VirtualKey key)
+    bool Edge(VirtualKey key) => Edge(key, Down(key));
+
+    bool Edge(VirtualKey key, bool down)
     {
-        if (Down(key)) return previous.Add(key);
+        if (down) return previous.Add(key);
         previous.Remove(key);
         return false;
     }
@@ -192,10 +193,56 @@ sealed partial class RallyWindow : Window
         return gas - brake;
     }
 
+    // The default presenter retains the user's normal bounds and maximize state.
+    void UpdateWindowMode(bool f11Down)
+    {
+        if (!Edge(VirtualKey.F11, f11Down)) return;
+        AppWindow.SetPresenter(AppWindow.Presenter.Kind == AppWindowPresenterKind.FullScreen
+            ? AppWindowPresenterKind.Default
+            : AppWindowPresenterKind.FullScreen);
+    }
+
+    Windows.Graphics.PointInt32 smokePosition;
+    Windows.Graphics.SizeInt32 smokeSize;
+
+    void CheckWindowMode()
+    {
+        switch (presented)
+        {
+            case 0:
+                if (AppWindow.Presenter is not OverlappedPresenter { IsResizable: true })
+                    throw new InvalidOperationException("Expected a resizable window at launch");
+                AppWindow.MoveAndResize(new Windows.Graphics.RectInt32(40, 50, 880, 540));
+                break;
+            case 10:
+                smokePosition = AppWindow.Position;
+                smokeSize = AppWindow.Size;
+                if (smokeSize.Width != 880 || smokeSize.Height != 540)
+                    throw new InvalidOperationException("Window resize failed");
+                break;
+            case 50:
+            case 130:
+                if (AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
+                    throw new InvalidOperationException("Expected fullscreen after F11");
+                break;
+            case 90:
+            case 170:
+                if (AppWindow.Presenter is not OverlappedPresenter { IsResizable: true }
+                    || !AppWindow.Size.Equals(smokeSize) || !AppWindow.Position.Equals(smokePosition))
+                    throw new InvalidOperationException("F11 did not restore the original window");
+                break;
+        }
+        // Hold each simulated keypress across several frames to catch repeated toggles.
+        UpdateWindowMode(presented % 40 is >= 20 and < 25);
+    }
+
     void Render(object? sender, object args)
     {
+        if ((!active && !smoke) || surface.XamlRoot == null) return;
+        if (smoke) CheckWindowMode();
+        else UpdateWindowMode(Down(VirtualKey.F11));
         float w = (float)surface.ActualWidth, h = (float)surface.ActualHeight;
-        if ((!active && !smoke) || w < 2 || h < 2 || surface.XamlRoot == null) return;
+        if (w < 2 || h < 2) return;
         double now = timer.Elapsed.TotalSeconds;
         double dt = now - last;
         last = now;
@@ -248,9 +295,7 @@ sealed partial class RallyWindow : Window
             }
             if (smoke && ++presented == 180)
             {
-                if (AppWindow.Presenter.Kind != AppWindowPresenterKind.FullScreen)
-                    throw new InvalidOperationException("Expected fullscreen presenter");
-                File.WriteAllText("dustline-smoke.txt", $"Presented {presented} frames, fullscreen={AppWindow.Presenter.Kind}, aurora={ink.HazeAvailable}");
+                File.WriteAllText("dustline-smoke.txt", $"Presented {presented} frames, resize and two F11 round trips passed, presenter={AppWindow.Presenter.Kind}, aurora={ink.HazeAvailable}");
                 DispatcherQueue.TryEnqueue(() => Close());
             }
         }

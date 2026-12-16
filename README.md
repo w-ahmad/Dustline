@@ -8,7 +8,7 @@ An endless side-view rally for Windows x64. Cross the mesas at sunset, climb thr
 
 Download **Dustline-x64** from a successful [Windows workflow run](https://github.com/w-ahmad/Game/actions/workflows/windows.yml). Extract the entire ZIP into a writable folder and run **Dustline.exe**. Keep its libraries and resources together. The build is unsigned and includes .NET and the Windows App SDK runtime. Use Windows 11 22H2 or newer on an x64 PC with current graphics drivers. If the system lacks the Visual C++ runtime, install Microsoft's [x64 redistributable](https://aka.ms/vs/17/release/vc_redist.x64.exe).
 
-Dustline always opens in fullscreen mode. Use **Quit** in the garage or press **Alt+F4** to exit. To return to the garage while driving, pause and select **Garage**.
+Dustline opens in a resizable window. Press **F11** at any time to enter fullscreen or return to the previous window. Use **Quit** in the garage or press **Alt+F4** to exit. To return to the garage while driving, pause and select **Garage**.
 
 Start with the Kestrel on Mesa Run. Ease off the gas just before a crest. In the air, tap the brake to lower the nose or gas to raise it. Try to match the slope before landing. A roof impact ends the run. Fuel cans refill the tank and the HUD shows the distance to the next one. If you run dry, you can still coast to a nearby can.
 
@@ -51,7 +51,7 @@ dotnet publish Tests -r linux-x64 -c Release -p:PublishAot=true -o native
 
 The optional snapshots directory receives six SVG frames from the shared scene code. The PNG illustrations here were rasterized from those snapshots. Fonts and GPU-only effects can differ on Windows. The Linux AOT example requires Clang and zlib development headers.
 
-The Windows workflow builds, publishes and launches the game with `--smoke`. It presents 180 frames, switches through every environment and records aurora initialization. The test uses a temporary in-memory profile. It writes a completion marker and two raw BGRA frames in the working directory. The workflow converts the frames to JPEG for the **Win2D-frames** artifact. A normal launch skips capture and uses the real profile.
+The Windows workflow builds, publishes and launches the game with `--smoke`. It presents 180 frames, checks resizing and two fullscreen round trips using simulated F11 input, switches through every environment and records aurora initialization. The test uses a temporary in-memory profile. It writes a completion marker and two raw BGRA frames in the working directory. The workflow converts the frames to JPEG for the **Win2D-frames** artifact. A normal launch skips capture and uses the real profile.
 
 The target is 60–144 FPS depending on the display and GPU. CI verifies startup and frame presentation. It does not establish sustained frame rates on physical integrated GPUs. Check frame pacing, DPI transitions, audio playback, controller triggers, multitouch and resume behavior on target hardware.
 
