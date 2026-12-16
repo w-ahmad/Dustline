@@ -15,6 +15,7 @@ sealed class WinInk(CanvasDevice device) : Ink, IDisposable
     readonly Dictionary<(double,bool),CanvasTextFormat> fonts = [];
     readonly Dictionary<uint,CanvasLinearGradientBrush> skies = [];
     CanvasBitmap? haze;
+    public bool HazeAvailable=>haze!=null;
     bool attempted;
 
     static Color Tint(uint c,double a=1)=>Color.FromArgb((byte)(255*a),(byte)(c>>16),(byte)(c>>8),(byte)c);

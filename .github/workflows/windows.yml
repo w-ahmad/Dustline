@@ -18,3 +18,13 @@ jobs:
           name: Dustline-x64
           path: out
           retention-days: 7
+      - name: Present 180 Win2D frames
+        shell: pwsh
+        run: |
+          $process = Start-Process -FilePath .\out\Dustline.exe -ArgumentList '--smoke' -PassThru
+          if (!$process.WaitForExit(60000)) {
+            Stop-Process -Id $process.Id
+            throw 'Window timed out'
+          }
+          if ($process.ExitCode -ne 0) { throw "Game exited with $($process.ExitCode)" }
+          Get-Content dustline-smoke.txt -ErrorAction Stop

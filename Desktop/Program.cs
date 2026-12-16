@@ -39,6 +39,8 @@ sealed partial class RallyApp : Application
 
 sealed partial class RallyWindow : Window
 {
+    readonly bool smoke=Environment.GetCommandLineArgs().Contains("--smoke");
+    int presented;
     readonly CanvasSwapChainPanel surface=new();
     readonly Game game;
     readonly AudioMixer audio=new();
@@ -60,7 +62,7 @@ sealed partial class RallyWindow : Window
     {
         Title="Dustline   /   Overland Rally";
         Content=surface;
-        game=new(Profile.Load(path));
+        game=new(smoke?new Profile():Profile.Load(path));
         game.Save+=SaveProgress;
         game.Sound+=cue=>{ if (!game.Data.Muted) audio.Play(cue); };
         surface.PointerPressed+=Pressed;
@@ -74,7 +76,7 @@ sealed partial class RallyWindow : Window
         surface.PointerCaptureLost+=Release;
         Activated+=(_,e)=>{
             active=e.WindowActivationState!=WindowActivationState.Deactivated;
-            if(!active)
+            if(!active && !smoke)
             {
                 fingers.Clear();
                 audio.Engine=0;
@@ -92,7 +94,7 @@ sealed partial class RallyWindow : Window
     }
     void SaveProgress()
     {
-        if(!game.Data.Save(path)) game.Message("Save unavailable");
+        if(!smoke && !game.Data.Save(path)) game.Message("Save unavailable");
     }
     void ResetGraphics()
     {
@@ -178,7 +180,7 @@ sealed partial class RallyWindow : Window
     void Render(object? sender,object args)
     {
         float w=(float)surface.ActualWidth,h=(float)surface.ActualHeight;
-        if(!active||w<2||h<2||surface.XamlRoot==null) return;
+        if((!active&&!smoke)||w<2||h<2||surface.XamlRoot==null) return;
         double now=timer.Elapsed.TotalSeconds;
         double dt=now-last;
         last=now;
@@ -199,7 +201,14 @@ sealed partial class RallyWindow : Window
             left=(w-scale*1280)/2;
             top=(h-scale*720)/2;
             Screen before=game.Mode;
-            game.Advance(dt,Controls());
+            if(smoke)
+            {
+                if(presented==2) Select(Start);
+                if(presented==80) { Select(Garage); Select(Route); Select(Start); }
+                if(presented==120) { Select(Garage); Select(Route); Select(Start); }
+                game.Advance(1d/60,1);
+            }
+            else game.Advance(dt,Controls());
             if(game.Mode!=before) { focus=-1; scene!.Hover=null; fingers.Clear(); }
             audio.Engine=game.Mode!=Screen.Drive||game.Data.Muted?0:
                 (float)(36+Math.Abs(game.Truck.Rear.Speed)*1.7+Math.Abs(game.Pedal)*15);
@@ -211,6 +220,12 @@ sealed partial class RallyWindow : Window
                 scene!.Draw();
             }
             chain.Present(0);
+            if(smoke && ++presented==180)
+            {
+                Console.WriteLine($"Presented {presented} frames");
+                File.WriteAllText("dustline-smoke.txt",$"Presented {presented} frames, aurora={ink.HazeAvailable}");
+                DispatcherQueue.TryEnqueue(()=>Close());
+            }
         }
         catch(Exception e) when(device?.IsDeviceLost(e.HResult)==true)
         {
